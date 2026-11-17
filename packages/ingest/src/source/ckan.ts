@@ -2,6 +2,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 const PACKAGE_SHOW = "https://datos.produccion.gob.ar/api/3/action/package_show?id=";
 
+// identify the client instead of leaving fetch's default (node), which some WAFs flag as a bot
+const USER_AGENT = "barras-ar-ingest/1.0 (+https://github.com/Juanbe7/barras-ar)";
+
 // the portal sometimes blocks a request with no warning; back off and give it time to clear
 const RETRY_DELAYS_MS = [60_000, 10 * 60_000];
 
@@ -61,7 +64,10 @@ export function isStale(resource: DailyResource, now: Date, maxAgeDays: number):
 export async function fetchLatestDailyResource(packageUrl: string): Promise<DailyResource> {
   for (let attempt = 0; ; attempt++) {
     try {
-      const response = await fetch(packageUrl, { signal: AbortSignal.timeout(60_000) });
+      const response = await fetch(packageUrl, {
+        headers: { "User-Agent": USER_AGENT },
+        signal: AbortSignal.timeout(60_000),
+      });
       if (!response.ok) throw new Error(`The SEPA portal answered ${response.status}`);
       return pickLatestDailyResource(await response.json());
     } catch (err) {
