@@ -1,4 +1,9 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 const PACKAGE_SHOW = "https://datos.produccion.gob.ar/api/3/action/package_show?id=";
+
+// the portal sometimes blocks a request with no warning; back off and give it time to clear
+const RETRY_DELAYS_MS = [60_000, 10 * 60_000];
 
 /** The SEPA datasets on the open data portal (a CKAN site): supermarkets and wholesalers. */
 export const SEPA_RETAIL_PACKAGE_URL = `${PACKAGE_SHOW}sepa-precios`;
@@ -54,7 +59,16 @@ export function isStale(resource: DailyResource, now: Date, maxAgeDays: number):
 }
 
 export async function fetchLatestDailyResource(packageUrl: string): Promise<DailyResource> {
-  const response = await fetch(packageUrl, { signal: AbortSignal.timeout(60_000) });
-  if (!response.ok) throw new Error(`The SEPA portal answered ${response.status}`);
-  return pickLatestDailyResource(await response.json());
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await fetch(packageUrl, { signal: AbortSignal.timeout(60_000) });
+      if (!response.ok) throw new Error(`The SEPA portal answered ${response.status}`);
+      return pickLatestDailyResource(await response.json());
+    } catch (err) {
+      if (attempt >= RETRY_DELAYS_MS.length) throw err;
+      const delay = RETRY_DELAYS_MS[attempt]!;
+      console.error(`${(err as Error).message}; retrying in ${delay / 60_000} min`);
+      await sleep(delay);
+    }
+  }
 }
